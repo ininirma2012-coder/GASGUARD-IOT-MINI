@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GasGuard - Monitoring Gas</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#f4f7fb;color:#172238;font-size:14px}
+header{background:#fff;border-bottom:1px solid #e5e9f0;padding:14px 20px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:18px}
+main{max-width:960px;margin:auto;padding:22px 16px}
+.kecil{color:#65738a;font-size:12px}
+.baris{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.lencana{padding:8px 12px;border-radius:8px;font-weight:700;background:#e8ecf2}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:16px}
+.dua{display:grid;grid-template-columns:3fr 2fr;gap:16px;margin-top:16px}
+@media(max-width:700px){.dua{grid-template-columns:1fr}}
+.kartu{background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px #1722380d;min-width:0}
+h3{font-size:14px;margin-bottom:14px}
+.nilai{font-size:22px;font-weight:800;margin:12px 0 6px}
+#kotak{border:1px solid #dde3ec;border-radius:10px;padding:18px}
+.aman{background:#e2f8ee!important;color:#146c47}
+.bahaya{background:#fdecee!important;color:#b3261e}
+.bar{height:8px;background:#e8ecf2;border-radius:8px;margin-top:20px;overflow:hidden}
+#isi{height:100%;width:0;background:#2f5bea;transition:width .3s}
+.alat{display:flex;justify-content:space-between;border:1px solid #e5e9f0;border-radius:10px;padding:11px;margin-bottom:10px}
+.tabel{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #e9edf3}
+input,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #cbd3df}
+input{flex:1;min-width:0}
+button{background:#2f5bea;color:#fff;border:0;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <div><b>🛡️ GasGuard</b><div class="kecil">Smart Gas Monitoring System</div></div>
+  <div class="kecil" id="koneksi" role="status">⚪ Belum terhubung</div>
+</header>
+<main>
+  <div class="baris">
+    <div><h2>Dashboard Monitoring</h2><div class="kecil">Pemantauan sensor gas secara real-time</div></div>
+    <span class="lencana" id="lencana">-</span>
+  </div>
+
+  <div class="kartu baris" style="margin-top:16px">
+    <input id="token" type="password" placeholder="Token Blynk" aria-label="Token Blynk">
+    <button id="sambung">Hubungkan</button>
+  </div>
+
+  <div class="grid">
+    <div class="kartu"><div class="kecil">Nilai Digital MQ-5 (DO)</div><div class="nilai" id="do">-</div><div class="kecil">0 = gas terdeteksi, 1 = normal</div></div>
+    <div class="kartu"><div class="kecil">Status Gas</div><div class="nilai" id="status">-</div><div class="kecil" id="ket">Menunggu data.</div></div>
+    <div class="kartu"><div class="kecil">Koneksi Wi-Fi</div><div class="nilai" id="wifi">-</div><div class="kecil">ESP32 ke Blynk</div></div>
+    <div class="kartu"><div class="kecil">Telegram</div><div class="nilai">Aktif di alat</div><div class="kecil">Dikirim oleh ESP32</div></div>
+  </div>
+
+  <div class="dua">
+    <div class="kartu">
+      <h3>Analisis Kondisi Sensor</h3>
+      <div id="kotak">
+        <div class="nilai" id="judul">MENUNGGU DATA</div>
+        <div id="pesan">Hubungkan dengan token Blynk.</div>
+        <div class="bar"><div id="isi"></div></div>
+      </div>
+      <p class="kecil" style="margin-top:14px">Pembacaan DO hanya menunjukkan kondisi digital modul, bukan kadar gas dalam ppm. Kalibrasi dan pengujian sensor tetap diperlukan.</p>
+    </div>
+    <div class="kartu">
+      <h3>Status Perangkat</h3>
+      <div class="alat"><span>🔊 Buzzer</span><b class="kecil" id="buzzer">-</b></div>
+      <div class="alat"><span>📡 Sensor</span><b class="kecil" id="sensor">-</b></div>
+    </div>
+  </div>
+
+  <div class="kartu" style="margin-top:16px">
+    <h3>Riwayat Kejadian Sistem</h3>
+    <div class="tabel"><table>
+      <thead><tr><th>Waktu</th><th>Data Sensor</th><th>Kejadian</th></tr></thead>
+      <tbody id="riwayat"></tbody>
+    </table></div>
+  </div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const tulis = (id, t) => el(id).textContent = t;
+let token = '', terakhir = null, log = [];
+try {
+  el('token').value = localStorage.getItem('blynk') || '';
+  log = JSON.parse(localStorage.getItem('riwayat')) || [];
+} catch (e) {}
+
+async function ambil(path) {
+  const r = await fetch('https://blynk.cloud/external/api/' + path, {cache: 'no-store', signal: AbortSignal.timeout(8000)});
+  if (!r.ok) throw new Error(r.status);
+  return (await r.text()).trim();
+}
+function gambar() {
+  el('riwayat').replaceChildren(...log.map(baris => {
+    const tr = document.createElement('tr');
+    baris.forEach(t => tr.insertCell().textContent = t);
+    return tr;
+  }));
+}
+// b: true = bahaya, false = normal, null = tidak ada data
+function tampil(b) {
+  const kelas = b === null ? '' : b ? 'bahaya' : 'aman';
+  const teks = b === null ? '-' : b ? 'BAHAYA' : 'NORMAL';
+  el('kotak').className = kelas;
+  el('lencana').className = 'lencana ' + kelas;
+  tulis('lencana', teks);
+  tulis('status', teks);
+  tulis('do', b === null ? '-' : b ? '0' : '1');
+  const ket = b === null ? 'Data sensor tidak tersedia.' : b ? 'Potensi kebocoran gas terdeteksi. Jauhi sumber api.' : 'Tidak terdeteksi kondisi bahaya.';
+  tulis('ket', ket);
+  tulis('pesan', ket);
+  tulis('judul', b === null ? 'TIDAK ADA DATA' : b ? 'PERINGATAN GAS!' : 'KONDISI NORMAL');
+  tulis('buzzer', b === null ? '-' : b ? 'AKTIF' : 'MATI');
+  tulis('sensor', b === null ? '-' : 'AKTIF');
+  el('isi').style.width = b ? '100%' : '0';
+}
+async function cek() {
+  try {
+    const t = encodeURIComponent(token);
+    const online = await ambil('isHardwareConnected?token=' + t) === 'true';
+    tulis('wifi', online ? 'Online' : 'Offline');
+    tulis('koneksi', online ? '🟢 Terhubung ke ESP32' : '⚪ Koneksi terputus');
+    const b = online ? Number(await ambil('get?token=' + t + '&V0')) === 1 : null;
+    tampil(b);
+    if (b !== null && b !== terakhir) {
+      terakhir = b;
+      log.unshift([new Date().toLocaleString('id-ID'), b ? 'DO = 0' : 'DO = 1', b ? 'ALARM BAHAYA AKTIF' : 'KONDISI NORMAL']);
+      log = log.slice(0, 10);
+      try { localStorage.setItem('riwayat', JSON.stringify(log)); } catch (e) {}
+      gambar();
+    }
+  } catch (e) {
+    tulis('koneksi', '⚪ Gagal terhubung (cek token/internet)');
+    tulis('wifi', '-');
+    tampil(null);
+  }
+  setTimeout(cek, 3000);
+}
+el('sambung').onclick = () => {
+  token = el('token').value.trim();
+  if (!token) return;
+  try { localStorage.setItem('blynk', token); } catch (e) {}
+  el('sambung').disabled = el('token').disabled = true;
+  cek();
+};
+gambar();
+</script>
+</body>
+</html>
